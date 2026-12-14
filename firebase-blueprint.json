@@ -1,0 +1,322 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile with isolated personal metadata.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "photoUrl": { "type": "string", "maxLength": 512 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "createdAt", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Explicit administrator privilege registry.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "role": { "type": "string", "enum": ["Super Admin", "Administrator"] },
+        "grantedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "grantedBy", "createdAt"]
+    },
+    "Workspace": {
+      "title": "Workspace",
+      "description": "Company email management workspace settings, safety kill switch, and Google Drive root bindings.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyName": { "type": "string", "maxLength": 120 },
+        "companyEmail": { "type": "string", "maxLength": 254 },
+        "timezone": { "type": "string", "maxLength": 64 },
+        "workingHoursStart": { "type": "string", "maxLength": 10 },
+        "workingHoursEnd": { "type": "string", "maxLength": 10 },
+        "autoSendEnabled": { "type": "boolean" },
+        "requireHumanApproval": { "type": "boolean" },
+        "emergencyStopActive": { "type": "boolean" },
+        "aiModel": { "type": "string", "maxLength": 64 },
+        "confidenceThreshold": { "type": "number" },
+        "transcriptionLanguage": { "type": "string", "maxLength": 32 },
+        "notificationsEnabled": { "type": "boolean" },
+        "dailyDigestTime": { "type": "string", "maxLength": 10 },
+        "driveSyncEnabled": { "type": "boolean" },
+        "driveRetentionDays": { "type": "integer" },
+        "driveRootFolderId": { "type": "string", "maxLength": 128 },
+        "outlookStatus": { "type": "string", "enum": ["not_configured", "ready_for_oauth"] },
+        "lastSyncAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "workspaceId",
+        "ownerId",
+        "companyName",
+        "companyEmail",
+        "timezone",
+        "autoSendEnabled",
+        "requireHumanApproval",
+        "emergencyStopActive",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WorkspaceMember": {
+      "title": "WorkspaceMember",
+      "description": "Authorized company member and RBAC role assignment inside a workspace.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "role": { "type": "string", "enum": ["Super Admin", "Administrator", "Manager", "Employee", "Viewer"] },
+        "department": { "type": "string", "maxLength": 80 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "workspaceId", "name", "email", "role", "department", "active", "createdAt", "updatedAt"]
+    },
+    "EmailRecord": {
+      "title": "EmailRecord",
+      "description": "Processed incoming or outgoing company email with AI triage, Shield checks, draft, and Drive sync metadata.",
+      "type": "object",
+      "properties": {
+        "emailId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "gmailMessageId": { "type": "string", "maxLength": 128 },
+        "threadId": { "type": "string", "maxLength": 128 },
+        "direction": { "type": "string", "enum": ["incoming", "outgoing"] },
+        "senderName": { "type": "string", "maxLength": 160 },
+        "senderEmail": { "type": "string", "maxLength": 254 },
+        "recipientEmail": { "type": "string", "maxLength": 254 },
+        "subject": { "type": "string", "maxLength": 300 },
+        "snippet": { "type": "string", "maxLength": 600 },
+        "bodyText": { "type": "string", "maxLength": 12000 },
+        "receivedAt": { "type": "string", "maxLength": 64 },
+        "isUnread": { "type": "boolean" },
+        "priority": { "type": "string", "enum": ["CRITICAL", "HIGH", "MEDIUM", "LOW"] },
+        "priorityReason": { "type": "string", "maxLength": 600 },
+        "aiSummary": { "type": "string", "maxLength": 1200 },
+        "requiredAction": { "type": "string", "maxLength": 500 },
+        "assignedDepartment": { "type": "string", "maxLength": 80 },
+        "assignedPersonEmail": { "type": "string", "maxLength": 254 },
+        "suggestedDeadline": { "type": "string", "maxLength": 120 },
+        "confidenceScore": { "type": "number" },
+        "flaggedForReview": { "type": "boolean" },
+        "promptInjectionDetected": { "type": "boolean" },
+        "sensitiveContentDetected": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["received", "classified", "awaiting_approval", "approved", "sent", "rejected", "completed", "error"] },
+        "approvalStatus": { "type": "string", "enum": ["pending", "approved", "rejected", "blocked", "not_required"] },
+        "approvedBy": { "type": "string", "maxLength": 254 },
+        "rejectionReason": { "type": "string", "maxLength": 400 },
+        "aiDraftSubject": { "type": "string", "maxLength": 300 },
+        "aiDraftBody": { "type": "string", "maxLength": 12000 },
+        "gmailDraftId": { "type": "string", "maxLength": 128 },
+        "sentAt": { "type": "string", "maxLength": 64 },
+        "responseTimeMinutes": { "type": "number" },
+        "driveFileId": { "type": "string", "maxLength": 128 },
+        "driveSyncStatus": { "type": "string", "enum": ["synced", "pending", "failed", "disabled"] },
+        "driveSyncError": { "type": "string", "maxLength": 400 },
+        "workflowSteps": { "type": "array" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "emailId",
+        "workspaceId",
+        "gmailMessageId",
+        "direction",
+        "senderEmail",
+        "recipientEmail",
+        "subject",
+        "priority",
+        "status",
+        "approvalStatus",
+        "ownerId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DepartmentRule": {
+      "title": "DepartmentRule",
+      "description": "Department routing, responsible person, and notification configuration.",
+      "type": "object",
+      "properties": {
+        "deptId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 80 },
+        "leadName": { "type": "string", "maxLength": 120 },
+        "leadEmail": { "type": "string", "maxLength": 254 },
+        "notifyOnCritical": { "type": "boolean" },
+        "notifyOnHigh": { "type": "boolean" },
+        "notifyOnMedium": { "type": "boolean" },
+        "canSendReplies": { "type": "boolean" },
+        "keywords": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["deptId", "workspaceId", "name", "leadName", "leadEmail", "canSendReplies", "createdAt", "updatedAt"]
+    },
+    "WorkflowRule": {
+      "title": "WorkflowRule",
+      "description": "No-code automated email processing workflow rule.",
+      "type": "object",
+      "properties": {
+        "workflowId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 140 },
+        "enabled": { "type": "boolean" },
+        "trigger": { "type": "string", "enum": ["new_email_received", "critical_detected", "invoice_detected", "reply_needed"] },
+        "conditionField": { "type": "string", "enum": ["subject_or_body", "sender", "priority", "always"] },
+        "conditionValue": { "type": "string", "maxLength": 200 },
+        "actionPriority": { "type": "string", "enum": ["AUTO", "CRITICAL", "HIGH", "MEDIUM", "LOW"] },
+        "actionDepartment": { "type": "string", "maxLength": 80 },
+        "actionNotifyLead": { "type": "boolean" },
+        "actionRequireApproval": { "type": "boolean" },
+        "actionSaveToDrive": { "type": "boolean" },
+        "actionPrepareDraft": { "type": "boolean" },
+        "executionCount": { "type": "integer" },
+        "lastExecutedAt": { "type": "string", "maxLength": 64 },
+        "lastStatus": { "type": "string", "enum": ["success", "failed", "never"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workflowId", "workspaceId", "name", "enabled", "trigger", "conditionField", "createdAt", "updatedAt"]
+    },
+    "WebhookConfig": {
+      "title": "WebhookConfig",
+      "description": "External webhook integration endpoint and execution status.",
+      "type": "object",
+      "properties": {
+        "webhookId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 120 },
+        "endpointUrl": { "type": "string", "maxLength": 500 },
+        "triggerEvent": { "type": "string", "enum": ["critical_email", "approval_required", "email_sent", "workflow_failed"] },
+        "connectedService": { "type": "string", "maxLength": 80 },
+        "enabled": { "type": "boolean" },
+        "hasSigningSecret": { "type": "boolean" },
+        "lastExecutionAt": { "type": "string", "maxLength": 64 },
+        "lastStatus": { "type": "string", "enum": ["success", "failed", "never"] },
+        "lastError": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["webhookId", "workspaceId", "name", "endpointUrl", "triggerEvent", "enabled", "createdAt", "updatedAt"]
+    },
+    "AgentConfig": {
+      "title": "AgentConfig",
+      "description": "Specialized AI agent instructions, model, threshold, and execution metrics.",
+      "type": "object",
+      "properties": {
+        "agentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "agentKey": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 80 },
+        "roleTitle": { "type": "string", "maxLength": 120 },
+        "enabled": { "type": "boolean" },
+        "instructions": { "type": "string", "maxLength": 2000 },
+        "model": { "type": "string", "maxLength": 64 },
+        "confidenceThreshold": { "type": "number" },
+        "executionsCount": { "type": "integer" },
+        "lastRunAt": { "type": "string", "maxLength": 64 },
+        "lastStatus": { "type": "string", "enum": ["active", "idle", "error", "disabled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["agentId", "workspaceId", "agentKey", "name", "enabled", "instructions", "model", "createdAt", "updatedAt"]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "Deduplicated live notification alert for critical emails, approvals, and system errors.",
+      "type": "object",
+      "properties": {
+        "notifId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 160 },
+        "message": { "type": "string", "maxLength": 500 },
+        "severity": { "type": "string", "enum": ["critical", "high", "info", "error"] },
+        "emailDocId": { "type": "string", "maxLength": 128 },
+        "targetDepartment": { "type": "string", "maxLength": 80 },
+        "read": { "type": "boolean" },
+        "dedupKey": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["notifId", "workspaceId", "title", "message", "severity", "read", "dedupKey", "createdAt"]
+    },
+    "AuditLogEntry": {
+      "title": "AuditLogEntry",
+      "description": "Append-only immutable audit log for every email, AI decision, approval, and admin change.",
+      "type": "object",
+      "properties": {
+        "logId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actionType": { "type": "string", "maxLength": 80 },
+        "actorType": { "type": "string", "enum": ["user", "agent", "system"] },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "maxLength": 400 },
+        "reason": { "type": "string", "maxLength": 400 },
+        "status": { "type": "string", "enum": ["success", "blocked", "failed"] },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["logId", "workspaceId", "actionType", "actorType", "actorName", "summary", "status", "timestamp"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Per-user private profile isolated by UID."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Explicit administrator access registry."
+    },
+    "/workspaces/{workspaceId}": {
+      "schema": { "$ref": "#/entities/Workspace" },
+      "description": "Company email management workspace root configuration."
+    },
+    "/workspaces/{workspaceId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/WorkspaceMember" },
+      "description": "RBAC team members belonging to the workspace."
+    },
+    "/workspaces/{workspaceId}/emails/{emailId}": {
+      "schema": { "$ref": "#/entities/EmailRecord" },
+      "description": "Processed incoming and outgoing company email records."
+    },
+    "/workspaces/{workspaceId}/departments/{deptId}": {
+      "schema": { "$ref": "#/entities/DepartmentRule" },
+      "description": "Department routing and notification rules."
+    },
+    "/workspaces/{workspaceId}/workflows/{workflowId}": {
+      "schema": { "$ref": "#/entities/WorkflowRule" },
+      "description": "Visual no-code workflow definitions."
+    },
+    "/workspaces/{workspaceId}/webhooks/{webhookId}": {
+      "schema": { "$ref": "#/entities/WebhookConfig" },
+      "description": "Webhook endpoints and delivery telemetry."
+    },
+    "/workspaces/{workspaceId}/agents/{agentId}": {
+      "schema": { "$ref": "#/entities/AgentConfig" },
+      "description": "Specialized AI agents and coordinator settings."
+    },
+    "/workspaces/{workspaceId}/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/NotificationItem" },
+      "description": "Live deduplicated notifications."
+    },
+    "/workspaces/{workspaceId}/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLogEntry" },
+      "description": "Immutable append-only audit trail."
+    }
+  }
+}

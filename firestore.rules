@@ -1,0 +1,614 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HARDENED PRIMITIVES ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isBootstrapAdmin() {
+      return isSignedIn() && request.auth.token.email == 'abdullahxad7071@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() || (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function memberPath(workspaceId) {
+      return /databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid);
+    }
+
+    function workspacePath(workspaceId) {
+      return /databases/$(database)/documents/workspaces/$(workspaceId);
+    }
+
+    function isWorkspaceOwner(workspaceId) {
+      return isSignedIn() &&
+        exists(workspacePath(workspaceId)) &&
+        get(workspacePath(workspaceId)).data.ownerId == request.auth.uid;
+    }
+
+    function isActiveMember(workspaceId) {
+      return isSignedIn() &&
+        exists(memberPath(workspaceId)) &&
+        get(memberPath(workspaceId)).data.active == true;
+    }
+
+    function memberRole(workspaceId) {
+      return get(memberPath(workspaceId)).data.role;
+    }
+
+    function isWorkspaceAdmin(workspaceId) {
+      return isAdmin() || isWorkspaceOwner(workspaceId) ||
+        (isActiveMember(workspaceId) && (memberRole(workspaceId) in ['Super Admin', 'Administrator']));
+    }
+
+    function isWorkspaceManagerOrAbove(workspaceId) {
+      return isWorkspaceAdmin(workspaceId) ||
+        (isActiveMember(workspaceId) && memberRole(workspaceId) == 'Manager');
+    }
+
+    function isWorkspaceOperatorOrAbove(workspaceId) {
+      return isWorkspaceManagerOrAbove(workspaceId) ||
+        (isActiveMember(workspaceId) && memberRole(workspaceId) == 'Employee');
+    }
+
+    function isWorkspaceViewerOrAbove(workspaceId) {
+      return isWorkspaceOperatorOrAbove(workspaceId) ||
+        (isActiveMember(workspaceId) && memberRole(workspaceId) == 'Viewer');
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptionalBool(data, key) {
+      return !(key in data) || (data[key] is bool);
+    }
+
+    function isOptionalNumber(data, key) {
+      return !(key in data) || (data[key] is number);
+    }
+
+    // --- ENTITY VALIDATION BLUEPRINTS ---
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'email', 'photoUrl', 'createdAt', 'updatedAt']) &&
+        data.uid == userId &&
+        data.uid is string && data.uid.size() <= 128 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
+        isOptionalString(data, 'photoUrl', 512) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data, adminUid) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'grantedBy', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'role', 'grantedBy', 'createdAt']) &&
+        data.uid == adminUid &&
+        data.uid is string && data.uid.size() <= 128 &&
+        data.email is string && data.email.size() <= 254 &&
+        data.role in ['Super Admin', 'Administrator'] &&
+        data.grantedBy is string && data.grantedBy.size() <= 128 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidWorkspace(data, workspaceId) {
+      return data.keys().hasAll([
+          'workspaceId', 'ownerId', 'companyName', 'companyEmail', 'timezone',
+          'autoSendEnabled', 'requireHumanApproval', 'emergencyStopActive', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'ownerId', 'companyName', 'companyEmail', 'timezone',
+          'workingHoursStart', 'workingHoursEnd', 'autoSendEnabled', 'requireHumanApproval',
+          'emergencyStopActive', 'aiModel', 'confidenceThreshold', 'transcriptionLanguage',
+          'notificationsEnabled', 'dailyDigestTime', 'driveSyncEnabled', 'driveRetentionDays',
+          'driveRootFolderId', 'outlookStatus', 'lastSyncAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == workspaceId &&
+        data.workspaceId is string && data.workspaceId.size() <= 128 &&
+        data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+        data.companyName is string && data.companyName.size() >= 1 && data.companyName.size() <= 120 &&
+        data.companyEmail is string && data.companyEmail.size() <= 254 &&
+        data.timezone is string && data.timezone.size() >= 1 && data.timezone.size() <= 64 &&
+        isOptionalString(data, 'workingHoursStart', 10) &&
+        isOptionalString(data, 'workingHoursEnd', 10) &&
+        data.autoSendEnabled is bool &&
+        data.requireHumanApproval is bool &&
+        data.emergencyStopActive is bool &&
+        isOptionalString(data, 'aiModel', 64) &&
+        isOptionalNumber(data, 'confidenceThreshold') &&
+        isOptionalString(data, 'transcriptionLanguage', 32) &&
+        isOptionalBool(data, 'notificationsEnabled') &&
+        isOptionalString(data, 'dailyDigestTime', 10) &&
+        isOptionalBool(data, 'driveSyncEnabled') &&
+        isOptionalNumber(data, 'driveRetentionDays') &&
+        isOptionalString(data, 'driveRootFolderId', 128) &&
+        (!( 'outlookStatus' in data ) || data.outlookStatus in ['not_configured', 'ready_for_oauth']) &&
+        isOptionalString(data, 'lastSyncAt', 64) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMember(data, workspaceId, memberUid) {
+      return data.keys().hasAll(['uid', 'workspaceId', 'name', 'email', 'role', 'department', 'active', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'workspaceId', 'name', 'email', 'role', 'department', 'active', 'createdAt', 'updatedAt']) &&
+        data.uid == memberUid &&
+        data.workspaceId == workspaceId &&
+        data.uid is string && data.uid.size() <= 128 &&
+        data.workspaceId is string && data.workspaceId.size() <= 128 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
+        data.role in ['Super Admin', 'Administrator', 'Manager', 'Employee', 'Viewer'] &&
+        data.department is string && data.department.size() <= 80 &&
+        data.active is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWorkflowSteps(data) {
+      return !('workflowSteps' in data) || (
+        data.workflowSteps is list &&
+        data.workflowSteps.size() <= 12 &&
+        (data.workflowSteps.size() == 0 || data.workflowSteps[0] is map)
+      );
+    }
+
+    function isValidEmailRecord(data, workspaceId, emailId) {
+      return data.keys().hasAll([
+          'emailId', 'workspaceId', 'gmailMessageId', 'direction', 'senderEmail',
+          'recipientEmail', 'subject', 'priority', 'status', 'approvalStatus',
+          'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'emailId', 'workspaceId', 'gmailMessageId', 'threadId', 'direction',
+          'senderName', 'senderEmail', 'recipientEmail', 'subject', 'snippet',
+          'bodyText', 'receivedAt', 'isUnread', 'priority', 'priorityReason',
+          'aiSummary', 'requiredAction', 'assignedDepartment', 'assignedPersonEmail',
+          'suggestedDeadline', 'confidenceScore', 'flaggedForReview',
+          'promptInjectionDetected', 'sensitiveContentDetected', 'status',
+          'approvalStatus', 'approvedBy', 'rejectionReason', 'aiDraftSubject',
+          'aiDraftBody', 'gmailDraftId', 'sentAt', 'responseTimeMinutes',
+          'driveFileId', 'driveSyncStatus', 'driveSyncError', 'workflowSteps',
+          'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.emailId == emailId &&
+        data.workspaceId == workspaceId &&
+        data.gmailMessageId is string && data.gmailMessageId.size() >= 1 && data.gmailMessageId.size() <= 128 &&
+        isOptionalString(data, 'threadId', 128) &&
+        data.direction in ['incoming', 'outgoing'] &&
+        isOptionalString(data, 'senderName', 160) &&
+        data.senderEmail is string && data.senderEmail.size() <= 254 &&
+        data.recipientEmail is string && data.recipientEmail.size() <= 254 &&
+        data.subject is string && data.subject.size() <= 300 &&
+        isOptionalString(data, 'snippet', 600) &&
+        isOptionalString(data, 'bodyText', 12000) &&
+        isOptionalString(data, 'receivedAt', 64) &&
+        isOptionalBool(data, 'isUnread') &&
+        data.priority in ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'] &&
+        isOptionalString(data, 'priorityReason', 600) &&
+        isOptionalString(data, 'aiSummary', 1200) &&
+        isOptionalString(data, 'requiredAction', 500) &&
+        isOptionalString(data, 'assignedDepartment', 80) &&
+        isOptionalString(data, 'assignedPersonEmail', 254) &&
+        isOptionalString(data, 'suggestedDeadline', 120) &&
+        isOptionalNumber(data, 'confidenceScore') &&
+        isOptionalBool(data, 'flaggedForReview') &&
+        isOptionalBool(data, 'promptInjectionDetected') &&
+        isOptionalBool(data, 'sensitiveContentDetected') &&
+        data.status in ['received', 'classified', 'awaiting_approval', 'approved', 'sent', 'rejected', 'completed', 'error'] &&
+        data.approvalStatus in ['pending', 'approved', 'rejected', 'blocked', 'not_required'] &&
+        isOptionalString(data, 'approvedBy', 254) &&
+        isOptionalString(data, 'rejectionReason', 400) &&
+        isOptionalString(data, 'aiDraftSubject', 300) &&
+        isOptionalString(data, 'aiDraftBody', 12000) &&
+        isOptionalString(data, 'gmailDraftId', 128) &&
+        isOptionalString(data, 'sentAt', 64) &&
+        isOptionalNumber(data, 'responseTimeMinutes') &&
+        isOptionalString(data, 'driveFileId', 128) &&
+        (!('driveSyncStatus' in data) || data.driveSyncStatus in ['synced', 'pending', 'failed', 'disabled']) &&
+        isOptionalString(data, 'driveSyncError', 400) &&
+        isValidWorkflowSteps(data) &&
+        data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidKeywords(data) {
+      return !('keywords' in data) || (
+        data.keywords is list &&
+        data.keywords.size() <= 20 &&
+        (data.keywords.size() == 0 || (data.keywords[0] is string && data.keywords[0].size() <= 64))
+      );
+    }
+
+    function isValidDepartment(data, workspaceId, deptId) {
+      return data.keys().hasAll(['deptId', 'workspaceId', 'name', 'leadName', 'leadEmail', 'canSendReplies', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'deptId', 'workspaceId', 'name', 'leadName', 'leadEmail',
+          'notifyOnCritical', 'notifyOnHigh', 'notifyOnMedium',
+          'canSendReplies', 'keywords', 'createdAt', 'updatedAt'
+        ]) &&
+        data.deptId == deptId &&
+        data.workspaceId == workspaceId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.leadName is string && data.leadName.size() >= 1 && data.leadName.size() <= 120 &&
+        data.leadEmail is string && data.leadEmail.size() >= 3 && data.leadEmail.size() <= 254 &&
+        isOptionalBool(data, 'notifyOnCritical') &&
+        isOptionalBool(data, 'notifyOnHigh') &&
+        isOptionalBool(data, 'notifyOnMedium') &&
+        data.canSendReplies is bool &&
+        isValidKeywords(data) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWorkflow(data, workspaceId, workflowId) {
+      return data.keys().hasAll(['workflowId', 'workspaceId', 'name', 'enabled', 'trigger', 'conditionField', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'workflowId', 'workspaceId', 'name', 'enabled', 'trigger', 'conditionField',
+          'conditionValue', 'actionPriority', 'actionDepartment', 'actionNotifyLead',
+          'actionRequireApproval', 'actionSaveToDrive', 'actionPrepareDraft',
+          'executionCount', 'lastExecutedAt', 'lastStatus', 'createdAt', 'updatedAt'
+        ]) &&
+        data.workflowId == workflowId &&
+        data.workspaceId == workspaceId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 140 &&
+        data.enabled is bool &&
+        data.trigger in ['new_email_received', 'critical_detected', 'invoice_detected', 'reply_needed'] &&
+        data.conditionField in ['subject_or_body', 'sender', 'priority', 'always'] &&
+        isOptionalString(data, 'conditionValue', 200) &&
+        (!('actionPriority' in data) || data.actionPriority in ['AUTO', 'CRITICAL', 'HIGH', 'MEDIUM', 'LOW']) &&
+        isOptionalString(data, 'actionDepartment', 80) &&
+        isOptionalBool(data, 'actionNotifyLead') &&
+        isOptionalBool(data, 'actionRequireApproval') &&
+        isOptionalBool(data, 'actionSaveToDrive') &&
+        isOptionalBool(data, 'actionPrepareDraft') &&
+        isOptionalNumber(data, 'executionCount') &&
+        isOptionalString(data, 'lastExecutedAt', 64) &&
+        (!('lastStatus' in data) || data.lastStatus in ['success', 'failed', 'never']) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWebhook(data, workspaceId, webhookId) {
+      return data.keys().hasAll(['webhookId', 'workspaceId', 'name', 'endpointUrl', 'triggerEvent', 'enabled', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'webhookId', 'workspaceId', 'name', 'endpointUrl', 'triggerEvent',
+          'connectedService', 'enabled', 'hasSigningSecret', 'lastExecutionAt',
+          'lastStatus', 'lastError', 'createdAt', 'updatedAt'
+        ]) &&
+        data.webhookId == webhookId &&
+        data.workspaceId == workspaceId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.endpointUrl is string && data.endpointUrl.size() >= 8 && data.endpointUrl.size() <= 500 &&
+        data.triggerEvent in ['critical_email', 'approval_required', 'email_sent', 'workflow_failed'] &&
+        isOptionalString(data, 'connectedService', 80) &&
+        data.enabled is bool &&
+        isOptionalBool(data, 'hasSigningSecret') &&
+        isOptionalString(data, 'lastExecutionAt', 64) &&
+        (!('lastStatus' in data) || data.lastStatus in ['success', 'failed', 'never']) &&
+        isOptionalString(data, 'lastError', 400) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAgent(data, workspaceId, agentId) {
+      return data.keys().hasAll(['agentId', 'workspaceId', 'agentKey', 'name', 'enabled', 'instructions', 'model', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'agentId', 'workspaceId', 'agentKey', 'name', 'roleTitle', 'enabled',
+          'instructions', 'model', 'confidenceThreshold', 'executionsCount',
+          'lastRunAt', 'lastStatus', 'createdAt', 'updatedAt'
+        ]) &&
+        data.agentId == agentId &&
+        data.workspaceId == workspaceId &&
+        data.agentKey is string && data.agentKey.size() >= 1 && data.agentKey.size() <= 64 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        isOptionalString(data, 'roleTitle', 120) &&
+        data.enabled is bool &&
+        data.instructions is string && data.instructions.size() <= 2000 &&
+        data.model is string && data.model.size() >= 1 && data.model.size() <= 64 &&
+        isOptionalNumber(data, 'confidenceThreshold') &&
+        isOptionalNumber(data, 'executionsCount') &&
+        isOptionalString(data, 'lastRunAt', 64) &&
+        (!('lastStatus' in data) || data.lastStatus in ['active', 'idle', 'error', 'disabled']) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data, workspaceId, notifId) {
+      return data.keys().hasAll(['notifId', 'workspaceId', 'title', 'message', 'severity', 'read', 'dedupKey', 'createdAt']) &&
+        data.keys().hasOnly(['notifId', 'workspaceId', 'title', 'message', 'severity', 'emailDocId', 'targetDepartment', 'read', 'dedupKey', 'createdAt']) &&
+        data.notifId == notifId &&
+        data.workspaceId == workspaceId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 500 &&
+        data.severity in ['critical', 'high', 'info', 'error'] &&
+        isOptionalString(data, 'emailDocId', 128) &&
+        isOptionalString(data, 'targetDepartment', 80) &&
+        data.read is bool &&
+        data.dedupKey is string && data.dedupKey.size() >= 1 && data.dedupKey.size() <= 160 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data, workspaceId, logId) {
+      return data.keys().hasAll(['logId', 'workspaceId', 'actionType', 'actorType', 'actorName', 'summary', 'status', 'timestamp']) &&
+        data.keys().hasOnly(['logId', 'workspaceId', 'actionType', 'actorType', 'actorName', 'targetId', 'summary', 'reason', 'status', 'timestamp']) &&
+        data.logId == logId &&
+        data.workspaceId == workspaceId &&
+        data.actionType is string && data.actionType.size() >= 1 && data.actionType.size() <= 80 &&
+        data.actorType in ['user', 'agent', 'system'] &&
+        data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 120 &&
+        isOptionalString(data, 'targetId', 128) &&
+        data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 400 &&
+        isOptionalString(data, 'reason', 400) &&
+        data.status in ['success', 'blocked', 'failed'] &&
+        data.timestamp is timestamp;
+    }
+
+    // --- CONNECTION CHECK ---
+    match /test/{docId} {
+      allow get: if isSignedIn() && isValidId(docId);
+      allow list, create, update, delete: if false;
+    }
+
+    // --- USER PROFILES (PII ISOLATED) ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && (isOwner(userId) || isAdmin()) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // --- ADMIN REGISTRY ---
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(adminUid) && isAdmin() &&
+        isValidAdminRecord(incoming(), adminUid) &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(adminUid) && isAdmin() &&
+        isValidAdminRecord(incoming(), adminUid) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['role', 'email']);
+      allow delete: if isValidId(adminUid) && isBootstrapAdmin();
+    }
+
+    // --- WORKSPACES ---
+    match /workspaces/{workspaceId} {
+      allow get: if isValidId(workspaceId) && isWorkspaceViewerOrAbove(workspaceId);
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(workspaceId) && isSignedIn() &&
+        isValidWorkspace(incoming(), workspaceId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(workspaceId) && isWorkspaceAdmin(workspaceId) &&
+        isValidWorkspace(incoming(), workspaceId) &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'companyName', 'companyEmail', 'timezone', 'workingHoursStart', 'workingHoursEnd',
+          'autoSendEnabled', 'requireHumanApproval', 'emergencyStopActive', 'aiModel',
+          'confidenceThreshold', 'transcriptionLanguage', 'notificationsEnabled', 'dailyDigestTime',
+          'driveSyncEnabled', 'driveRetentionDays', 'driveRootFolderId', 'outlookStatus',
+          'lastSyncAt', 'updatedAt'
+        ]);
+      allow delete: if false;
+
+      // --- WORKSPACE MEMBERS (RBAC) ---
+      match /members/{memberUid} {
+        allow get: if isValidId(workspaceId) && isValidId(memberUid) && (isOwner(memberUid) || isWorkspaceViewerOrAbove(workspaceId));
+        allow list: if isValidId(workspaceId) && isWorkspaceViewerOrAbove(workspaceId);
+        allow create: if isValidId(workspaceId) && isValidId(memberUid) && isWorkspaceAdmin(workspaceId) &&
+          exists(workspacePath(workspaceId)) &&
+          isValidMember(incoming(), workspaceId, memberUid) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(workspaceId) && isValidId(memberUid) && isWorkspaceAdmin(workspaceId) &&
+          isValidMember(incoming(), workspaceId, memberUid) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'email', 'role', 'department', 'active', 'updatedAt']);
+        allow delete: if isValidId(workspaceId) && isValidId(memberUid) && isWorkspaceAdmin(workspaceId);
+      }
+
+      // --- EMAIL RECORDS ---
+      match /emails/{emailId} {
+        allow get: if isValidId(workspaceId) && isValidId(emailId) && isWorkspaceViewerOrAbove(workspaceId);
+        allow list: if isValidId(workspaceId) && isWorkspaceViewerOrAbove(workspaceId);
+        allow create: if isValidId(workspaceId) && isValidId(emailId) && isWorkspaceOperatorOrAbove(workspaceId) &&
+          exists(workspacePath(workspaceId)) &&
+          isValidEmailRecord(incoming(), workspaceId, emailId) &&
+          incoming().ownerId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(workspaceId) && isValidId(emailId) &&
+          isValidEmailRecord(incoming(), workspaceId, emailId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            // Tier 1: Workspace Admin override (can correct or retry any field except immutable keys)
+            (isWorkspaceAdmin(workspaceId) && incoming().diff(existing()).affectedKeys().hasOnly([
+              'isUnread', 'priority', 'priorityReason', 'aiSummary', 'requiredAction',
+              'assignedDepartment', 'assignedPersonEmail', 'suggestedDeadline', 'confidenceScore',
+              'flaggedForReview', 'promptInjectionDetected', 'sensitiveContentDetected',
+              'status', 'approvalStatus', 'approvedBy', 'rejectionReason',
+              'aiDraftSubject', 'aiDraftBody', 'gmailDraftId', 'sentAt', 'responseTimeMinutes',
+              'driveFileId', 'driveSyncStatus', 'driveSyncError', 'workflowSteps', 'updatedAt'
+            ])) ||
+            // Tier 2: Manager Approval / Send / Drive Sync (blocked if already terminal 'sent' unless Admin)
+            (isWorkspaceManagerOrAbove(workspaceId) && existing().status != 'sent' && incoming().diff(existing()).affectedKeys().hasOnly([
+              'isUnread', 'status', 'approvalStatus', 'approvedBy', 'rejectionReason',
+              'aiDraftSubject', 'aiDraftBody', 'gmailDraftId', 'sentAt', 'responseTimeMinutes',
+              'driveFileId', 'driveSyncStatus', 'driveSyncError', 'workflowSteps', 'updatedAt'
+            ])) ||
+            // Tier 3: Employee Draft Preparation / Read / Flag (cannot self-approve or mark sent)
+            (isWorkspaceOperatorOrAbove(workspaceId) && existing().status != 'sent' &&
+              incoming().approvalStatus == existing().approvalStatus &&
+              incoming().status in ['received', 'classified', 'awaiting_approval', 'error'] &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'isUnread', 'aiDraftSubject', 'aiDraftBody', 'gmailDraftId',
+                'flaggedForReview', 'driveFileId', 'driveSyncStatus', 'driveSyncError',
+                'workflowSteps', 'status', 'updatedAt'
+              ]))
+          );
+        allow delete: if false;
+      }
+
+      // --- DEPARTMENTS ---
+      match /departments/{deptId} {
+        allow get: if isValidId(workspaceId) && isValidId(deptId) && isWorkspaceViewerOrAbove(workspaceId);
+        allow list: if isValidId(workspaceId) && isWorkspaceViewerOrAbove(workspaceId);
+        allow create: if isValidId(workspaceId) && isValidId(deptId) && isWorkspaceAdmin(workspaceId) &&
+          exists(workspacePath(workspaceId)) &&
+          isValidDepartment(incoming(), workspaceId, deptId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(workspaceId) && isValidId(deptId) && isWorkspaceAdmin(workspaceId) &&
+          isValidDepartment(incoming(), workspaceId, deptId) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'leadName', 'leadEmail', 'notifyOnCritical', 'notifyOnHigh',
+            'notifyOnMedium', 'canSendReplies', 'keywords', 'updatedAt'
+          ]);
+        allow delete: if isValidId(workspaceId) && isValidId(deptId) && isWorkspaceAdmin(workspaceId);
+      }
+
+      // --- WORKFLOWS ---
+      match /workflows/{workflowId} {
+        allow get: if isValidId(workspaceId) && isValidId(workflowId) && isWorkspaceViewerOrAbove(workspaceId);
+        allow list: if isValidId(workspaceId) && isWorkspaceViewerOrAbove(workspaceId);
+        allow create: if isValidId(workspaceId) && isValidId(workflowId) && isWorkspaceAdmin(workspaceId) &&
+          exists(workspacePath(workspaceId)) &&
+          isValidWorkflow(incoming(), workspaceId, workflowId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(workspaceId) && isValidId(workflowId) &&
+          isValidWorkflow(incoming(), workspaceId, workflowId) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            (isWorkspaceAdmin(workspaceId) && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'enabled', 'trigger', 'conditionField', 'conditionValue',
+              'actionPriority', 'actionDepartment', 'actionNotifyLead', 'actionRequireApproval',
+              'actionSaveToDrive', 'actionPrepareDraft', 'executionCount', 'lastExecutedAt',
+              'lastStatus', 'updatedAt'
+            ])) ||
+            (isWorkspaceOperatorOrAbove(workspaceId) && incoming().diff(existing()).affectedKeys().hasOnly([
+              'executionCount', 'lastExecutedAt', 'lastStatus', 'updatedAt'
+            ]))
+          );
+        allow delete: if isValidId(workspaceId) && isValidId(workflowId) && isWorkspaceAdmin(workspaceId);
+      }
+
+      // --- WEBHOOKS ---
+      match /webhooks/{webhookId} {
+        allow get: if isValidId(workspaceId) && isValidId(webhookId) && isWorkspaceAdmin(workspaceId);
+        allow list: if isValidId(workspaceId) && isWorkspaceAdmin(workspaceId);
+        allow create: if isValidId(workspaceId) && isValidId(webhookId) && isWorkspaceAdmin(workspaceId) &&
+          exists(workspacePath(workspaceId)) &&
+          isValidWebhook(incoming(), workspaceId, webhookId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(workspaceId) && isValidId(webhookId) && isWorkspaceAdmin(workspaceId) &&
+          isValidWebhook(incoming(), workspaceId, webhookId) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'endpointUrl', 'triggerEvent', 'connectedService', 'enabled',
+            'hasSigningSecret', 'lastExecutionAt', 'lastStatus', 'lastError', 'updatedAt'
+          ]);
+        allow delete: if isValidId(workspaceId) && isValidId(webhookId) && isWorkspaceAdmin(workspaceId);
+      }
+
+      // --- AI AGENTS ---
+      match /agents/{agentId} {
+        allow get: if isValidId(workspaceId) && isValidId(agentId) && isWorkspaceViewerOrAbove(workspaceId);
+        allow list: if isValidId(workspaceId) && isWorkspaceViewerOrAbove(workspaceId);
+        allow create: if isValidId(workspaceId) && isValidId(agentId) && isWorkspaceAdmin(workspaceId) &&
+          exists(workspacePath(workspaceId)) &&
+          isValidAgent(incoming(), workspaceId, agentId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(workspaceId) && isValidId(agentId) &&
+          isValidAgent(incoming(), workspaceId, agentId) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            (isWorkspaceAdmin(workspaceId) && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'roleTitle', 'enabled', 'instructions', 'model',
+              'confidenceThreshold', 'executionsCount', 'lastRunAt', 'lastStatus', 'updatedAt'
+            ])) ||
+            (isWorkspaceOperatorOrAbove(workspaceId) && incoming().diff(existing()).affectedKeys().hasOnly([
+              'executionsCount', 'lastRunAt', 'lastStatus', 'updatedAt'
+            ]))
+          );
+        allow delete: if false;
+      }
+
+      // --- LIVE NOTIFICATIONS ---
+      match /notifications/{notifId} {
+        allow get: if isValidId(workspaceId) && isValidId(notifId) && isWorkspaceViewerOrAbove(workspaceId);
+        allow list: if isValidId(workspaceId) && isWorkspaceViewerOrAbove(workspaceId);
+        allow create: if isValidId(workspaceId) && isValidId(notifId) && isWorkspaceOperatorOrAbove(workspaceId) &&
+          exists(workspacePath(workspaceId)) &&
+          isValidNotification(incoming(), workspaceId, notifId) &&
+          incoming().createdAt == request.time;
+        allow update: if isValidId(workspaceId) && isValidId(notifId) && isWorkspaceViewerOrAbove(workspaceId) &&
+          isValidNotification(incoming(), workspaceId, notifId) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+        allow delete: if isValidId(workspaceId) && isValidId(notifId) && isWorkspaceAdmin(workspaceId);
+      }
+
+      // --- IMMUTABLE AUDIT LOGS ---
+      match /auditLogs/{logId} {
+        allow get: if isValidId(workspaceId) && isValidId(logId) && isWorkspaceViewerOrAbove(workspaceId);
+        allow list: if isValidId(workspaceId) && isWorkspaceViewerOrAbove(workspaceId);
+        allow create: if isValidId(workspaceId) && isValidId(logId) && isWorkspaceOperatorOrAbove(workspaceId) &&
+          exists(workspacePath(workspaceId)) &&
+          isValidAuditLog(incoming(), workspaceId, logId) &&
+          incoming().timestamp == request.time;
+        allow update, delete: if false;
+      }
+    }
+  }
+}

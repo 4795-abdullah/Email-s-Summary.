@@ -1,0 +1,6 @@
+{
+  "name": "RelayDesk AI",
+  "description": "AI-powered company email management system with Gmail and Google Drive integration, multi-agent classification, voice-to-email drafting, approval controls, and administrator automation.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
